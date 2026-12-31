@@ -49,7 +49,8 @@ public class RecorderService extends Service {
 
     private DrawView drawView;
     private LinearLayout bar, panel;
-    private TextView bubble, pauseButton;
+    private TextView bubble, pauseButton, quickUndo, countdown;
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private WindowManager.LayoutParams drawParams, barParams;
 
     @Override
@@ -78,8 +79,8 @@ public class RecorderService extends Service {
                     stopSelf();
                 }
             }, new Handler(Looper.getMainLooper()));
-            startRecording(mic);
-            showOverlay();
+            prepareRecording(mic);
+            showCountdown();
         } catch (Exception e) {
             Toast.makeText(this, "Tsy nety: " + e.getMessage(), Toast.LENGTH_LONG).show();
             stopSelf();
@@ -105,7 +106,7 @@ public class RecorderService extends Service {
         startForeground(1, n, type);
     }
 
-    private void startRecording(boolean mic) throws Exception {
+    private void prepareRecording(boolean mic) throws Exception {
         DisplayMetrics dm = new DisplayMetrics();
         getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(dm);
         // Keep the screen ratio, limit the long side to 1920, use multiples of 16.
@@ -138,8 +139,31 @@ public class RecorderService extends Service {
         recorder.prepare();
         display = projection.createVirtualDisplay("tuto", w, h, dm.densityDpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, recorder.getSurface(), null, null);
-        recorder.start();
-        recording = true;
+    }
+
+    private void showCountdown() {
+        wm = getSystemService(WindowManager.class);
+        countdown = button("1", 0xCC212121);
+        countdown.setTextSize(64);
+        WindowManager.LayoutParams p = params(dp(140), dp(140));
+        p.gravity = Gravity.CENTER;
+        wm.addView(countdown, p);
+        handler.postDelayed(() -> countdown.setText("2"), 1000);
+        handler.postDelayed(() -> countdown.setText("3"), 2000);
+        handler.postDelayed(() -> wm.removeView(countdown), 3000);
+        // Short delay so that the number is not visible in the video.
+        handler.postDelayed(this::beginRecording, 3300);
+    }
+
+    private void beginRecording() {
+        try {
+            recorder.start();
+            recording = true;
+            showOverlay();
+        } catch (Exception e) {
+            Toast.makeText(this, "Tsy nety: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            stopSelf();
+        }
     }
 
     private int dp(int v) {
@@ -157,8 +181,6 @@ public class RecorderService extends Service {
     }
 
     private void showOverlay() {
-        wm = getSystemService(WindowManager.class);
-
         drawView = new DrawView(this);
         drawParams = params(WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT);
@@ -196,6 +218,17 @@ public class RecorderService extends Service {
         row(pauseButton, stop);
 
         bar.addView(bubble, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        // Small arrow, visible as soon as something is drawn: tap = undo, long press = clear all.
+        quickUndo = action("↩", () -> drawView.undo());
+        quickUndo.setOnLongClickListener(v -> {
+            drawView.clear();
+            return true;
+        });
+        quickUndo.setVisibility(View.GONE);
+        drawView.onChange = () -> quickUndo.setVisibility(drawView.isEmpty() ? View.GONE : View.VISIBLE);
+        LinearLayout.LayoutParams small = new LinearLayout.LayoutParams(dp(40), dp(40));
+        small.setMargins(dp(4), dp(6), 0, dp(4));
+        bar.addView(quickUndo, small);
         bar.addView(panel);
         barParams = params(WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT);
@@ -318,6 +351,8 @@ public class RecorderService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        handler.removeCallbacksAndMessages(null);
+        if (countdown != null && countdown.isAttachedToWindow()) wm.removeView(countdown);
         if (drawView != null && drawView.isAttachedToWindow()) wm.removeView(drawView);
         if (bar != null && bar.isAttachedToWindow()) wm.removeView(bar);
         boolean saved = false;

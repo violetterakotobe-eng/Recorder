@@ -2,6 +2,7 @@ package mg.tuto.recorder;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.view.MotionEvent;
@@ -23,6 +24,8 @@ public class DrawView extends View {
     private float startX, startY;
     int tool = BRUSH;
     int color = 0xFFE53935;
+    Runnable onChange;
+    private boolean drawn;
 
     public DrawView(Context c) {
         super(c);
@@ -30,12 +33,21 @@ public class DrawView extends View {
 
     void undo() {
         if (!shapes.isEmpty()) shapes.remove(shapes.size() - 1);
-        invalidate();
+        changed();
     }
 
     void clear() {
         shapes.clear();
+        changed();
+    }
+
+    boolean isEmpty() {
+        return shapes.isEmpty();
+    }
+
+    private void changed() {
         invalidate();
+        if (onChange != null) onChange.run();
     }
 
     @Override
@@ -44,8 +56,10 @@ public class DrawView extends View {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 current = new Shape();
-                current.paint.setStyle(Paint.Style.STROKE);
-                current.paint.setStrokeWidth(5 * getResources().getDisplayMetrics().density);
+                current.paint.setStyle(tool == ARROW ? Paint.Style.FILL : Paint.Style.STROKE);
+                current.paint.setStrokeWidth((tool == BRUSH ? 5 : 8)
+                        * getResources().getDisplayMetrics().density);
+                drawn = false;
                 current.paint.setStrokeCap(Paint.Cap.ROUND);
                 current.paint.setStrokeJoin(Paint.Join.ROUND);
                 current.paint.setColor(color);
@@ -56,12 +70,21 @@ public class DrawView extends View {
                 break;
             case MotionEvent.ACTION_MOVE:
             case MotionEvent.ACTION_UP:
-                if (current != null) update(x, y);
+                if (current == null) break;
+                if (Math.hypot(x - startX, y - startY) > 6 * getResources().getDisplayMetrics().density) {
+                    drawn = true;
+                }
+                if (drawn) update(x, y);
+                if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+                    // A simple tap draws nothing: do not keep an invisible shape.
+                    if (!drawn) shapes.remove(current);
+                    current = null;
+                }
                 break;
             default:
                 break;
         }
-        invalidate();
+        changed();
         return true;
     }
 
@@ -79,15 +102,23 @@ public class DrawView extends View {
         } else if (tool == CIRCLE) {
             p.addOval(l, t, r, b, Path.Direction.CW);
         } else {
-            p.moveTo(startX, startY);
-            p.lineTo(x, y);
-            double angle = Math.atan2(y - startY, x - startX);
-            float head = 22 * getResources().getDisplayMetrics().density;
-            for (double side : new double[]{-0.5, 0.5}) {
-                p.moveTo(x, y);
-                p.lineTo((float) (x - head * Math.cos(angle + side)),
-                        (float) (y - head * Math.sin(angle + side)));
-            }
+            // Thick solid arrow, built horizontally then rotated towards the finger.
+            float density = getResources().getDisplayMetrics().density;
+            float length = (float) Math.hypot(x - startX, y - startY);
+            float head = Math.min(length * 0.6f, 48 * density);
+            float wing = head * 0.75f, shaft = head * 0.3f;
+            p.moveTo(0, -shaft);
+            p.lineTo(length - head, -shaft);
+            p.lineTo(length - head, -wing);
+            p.lineTo(length, 0);
+            p.lineTo(length - head, wing);
+            p.lineTo(length - head, shaft);
+            p.lineTo(0, shaft);
+            p.close();
+            Matrix m = new Matrix();
+            m.setRotate((float) Math.toDegrees(Math.atan2(y - startY, x - startX)));
+            m.postTranslate(startX, startY);
+            p.transform(m);
         }
     }
 
