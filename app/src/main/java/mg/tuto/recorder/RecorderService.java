@@ -209,7 +209,7 @@ public class RecorderService extends Service {
             bubble.setText("●");
             collapse();
         });
-        TextView undo = action("↶", () -> drawView.undo());
+        TextView undo = action("↶", this::undoKeepingTool);
         TextView clear = action("✖", () -> drawView.clear());
         row(hand, undo, clear);
 
@@ -219,17 +219,20 @@ public class RecorderService extends Service {
 
         bar.addView(bubble, new LinearLayout.LayoutParams(dp(48), dp(48)));
         // Small arrow, visible as soon as something is drawn: tap = undo, long press = clear all.
-        quickUndo = action("↩", () -> drawView.undo());
+        quickUndo = action("↩", this::undoKeepingTool);
         quickUndo.setOnLongClickListener(v -> {
             drawView.clear();
+            wm.updateViewLayout(drawView, drawParams);
             return true;
         });
-        quickUndo.setVisibility(View.GONE);
-        drawView.onChange = () -> quickUndo.setVisibility(drawView.isEmpty() ? View.GONE : View.VISIBLE);
+        quickUndo.setVisibility(View.INVISIBLE);
+        drawView.onChange = () -> quickUndo.setVisibility(drawView.isEmpty() ? View.INVISIBLE : View.VISIBLE);
         LinearLayout.LayoutParams small = new LinearLayout.LayoutParams(dp(40), dp(40));
         small.setMargins(dp(4), dp(6), 0, dp(4));
         bar.addView(quickUndo, small);
-        bar.addView(panel);
+        // Explicit WRAP_CONTENT: otherwise the panel is squeezed to the width of the round button.
+        bar.addView(panel, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         barParams = params(WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT);
         barParams.x = dp(8);
@@ -294,7 +297,14 @@ public class RecorderService extends Service {
             p.setMargins(dp(3), dp(3), dp(3), dp(3));
             r.addView(v, p);
         }
-        panel.addView(r);
+        panel.addView(r, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+    }
+
+    // Removing a drawing must not change the mode: re-apply the current window settings.
+    private void undoKeepingTool() {
+        drawView.undo();
+        wm.updateViewLayout(drawView, drawParams);
     }
 
     private void collapse() {
