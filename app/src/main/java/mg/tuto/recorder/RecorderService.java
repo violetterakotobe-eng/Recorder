@@ -203,14 +203,12 @@ public class RecorderService extends Service {
                 tool("◯", DrawView.CIRCLE), tool("➜", DrawView.ARROW));
         row(colour(0xFFE53935), colour(0xFFFFEB3B), colour(0xFF43A047), colour(0xFF1E88E5));
 
-        TextView hand = action("✋", () -> {
-            setTouchThrough(true);
-            wm.updateViewLayout(drawView, drawParams);
-            bubble.setText("●");
-            collapse();
+        TextView hand = action("✋", this::handMode);
+        TextView undo = action("↩", this::undoThenHand);
+        TextView clear = action("✖", () -> {
+            drawView.clear();
+            handMode();
         });
-        TextView undo = action("↶", this::undoKeepingTool);
-        TextView clear = action("✖", () -> drawView.clear());
         row(hand, undo, clear);
 
         pauseButton = action("❚❚", this::togglePause);
@@ -219,10 +217,10 @@ public class RecorderService extends Service {
 
         bar.addView(bubble, new LinearLayout.LayoutParams(dp(48), dp(48)));
         // Small arrow, visible as soon as something is drawn: tap = undo, long press = clear all.
-        quickUndo = action("↩", this::undoKeepingTool);
+        quickUndo = action("↩", this::undoThenHand);
         quickUndo.setOnLongClickListener(v -> {
             drawView.clear();
-            wm.updateViewLayout(drawView, drawParams);
+            handMode();
             return true;
         });
         quickUndo.setVisibility(View.INVISIBLE);
@@ -301,10 +299,17 @@ public class RecorderService extends Service {
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
     }
 
-    // Removing a drawing must not change the mode: re-apply the current window settings.
-    private void undoKeepingTool() {
+    private void undoThenHand() {
         drawView.undo();
+        handMode();
+    }
+
+    // Touches go to the phone again; the remaining drawings stay on screen.
+    private void handMode() {
+        setTouchThrough(true);
         wm.updateViewLayout(drawView, drawParams);
+        bubble.setText("●");
+        collapse();
     }
 
     private void collapse() {
